@@ -20,6 +20,8 @@ export default defineSchema({
     experienceLevel: v.optional(v.string()),
     problemsWeaknesses: v.optional(v.string()),
     importantReminders: v.optional(v.string()),
+    enrolledOn: v.optional(v.string()),
+    promisedResult: v.optional(v.string()),
     updatedAt: v.optional(v.number()),
   }).index("by_order", ["order"]),
 

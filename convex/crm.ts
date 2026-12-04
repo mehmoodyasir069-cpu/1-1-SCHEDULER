@@ -48,6 +48,22 @@ function normalizeLeadSource(value: string | null | undefined) {
   return normalizeText(value);
 }
 
+function validateSessionGoal(value: number) {
+  if (!Number.isInteger(value) || value < 0 || value > 500) {
+    throw new Error("Total sessions must be a whole number from 0 to 500.");
+  }
+  return value;
+}
+
+function normalizeEnrolledOn(value: string | undefined, fallback: number) {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return new Date(fallback).toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || Number.isNaN(Date.parse(trimmed))) {
+    throw new Error("Enrollment date must be a valid date.");
+  }
+  return trimmed;
+}
+
 function appendSessionAudit(note: string | null, auditLine: string) {
   const existing = normalizeText(note);
   return existing ? `${existing}\n\n${auditLine}` : auditLine;
@@ -283,8 +299,14 @@ export const addStudent = mutation({
     experienceLevel: v.optional(v.string()),
     problemsWeaknesses: v.optional(v.string()),
     importantReminders: v.optional(v.string()),
+    enrolledOn: v.optional(v.string()),
+    promisedResult: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    if (!args.name.trim()) {
+      throw new Error("Student name is required.");
+    }
+    validateSessionGoal(args.sessionGoal);
     const students = await ctx.db.query("students").withIndex("by_order").collect();
     const nextOrder = students.reduce(
       (max, student) => Math.max(max, student.order),
@@ -311,6 +333,8 @@ export const addStudent = mutation({
       experienceLevel: normalizeText(args.experienceLevel),
       problemsWeaknesses: normalizeText(args.problemsWeaknesses),
       importantReminders: normalizeText(args.importantReminders),
+      enrolledOn: normalizeEnrolledOn(args.enrolledOn, now),
+      promisedResult: normalizeText(args.promisedResult),
       updatedAt: now,
     });
 
@@ -346,6 +370,10 @@ export const saveStudentProfile = mutation({
     note: v.string(),
     leadSource: v.string(),
     leadSourceOther: v.string(),
+    enrolledOn: v.optional(v.string()),
+    promisedResult: v.optional(v.string()),
+    sessionGoal: v.optional(v.number()),
+    active: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const student = await ctx.db.get(args.studentId);
@@ -367,6 +395,17 @@ export const saveStudentProfile = mutation({
       leadSource: normalizeLeadSource(args.leadSource),
       leadSourceOther: normalizeLeadSource(args.leadSourceOther),
       ...normalizeProfileFields(args),
+      // Optional so the older deployed frontend can keep calling this mutation.
+      ...(args.enrolledOn !== undefined && {
+        enrolledOn: normalizeEnrolledOn(args.enrolledOn, student.createdAt),
+      }),
+      ...(args.promisedResult !== undefined && {
+        promisedResult: normalizeText(args.promisedResult),
+      }),
+      ...(args.sessionGoal !== undefined && {
+        sessionGoal: validateSessionGoal(args.sessionGoal),
+      }),
+      ...(args.active !== undefined && { active: args.active }),
     });
 
     if (student.name !== name) {
@@ -659,6 +698,51 @@ export const completeSession = mutation({
     }
 
     return args.sessionId;
+  },
+});
+
+// Records a session that already happened (never scheduled in the CRM) with its notes.
+export const logCompletedSession = mutation({
+  args: {
+    studentId: v.id("students"),
+    startAt: v.number(),
+    durationMinutes: v.number(),
+    noteTitle: v.union(v.string(), v.null()),
+    noteContent: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const student = await ctx.db.get(args.studentId);
+    if (!student) {
+      throw new Error("Student not found.");
+    }
+    const endAt = validateSessionWindow(args.startAt, args.durationMinutes);
+    const now = Date.now();
+    const sessionId = await ctx.db.insert("sessions", {
+      studentId: student._id,
+      studentName: student.name,
+      startAt: args.startAt,
+      endAt,
+      durationMinutes: args.durationMinutes,
+      status: "done",
+      note: `Logged as completed at ${new Date(now).toISOString()}.`,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const title = normalizeOptionalText(args.noteTitle);
+    const content = normalizeOptionalText(args.noteContent);
+    if (title || content) {
+      await ctx.db.insert("studentNotes", {
+        studentId: student._id,
+        sessionId,
+        type: "session",
+        title,
+        content: content ?? title ?? "Session completed.",
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return sessionId;
   },
 });
 
