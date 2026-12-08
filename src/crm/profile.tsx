@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import { useMutation } from "convex/react";
+import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDateOnly, formatDateTime } from "@/lib/crm-data";
 import { cn } from "@/lib/utils";
-import { profileFields, useCrm, type Session } from "./data";
+import { errorText, profileFields, useCrm, type Session } from "./data";
 import { Avatar, Badge, EmptyState, NoteText, Panel, ProgressBar, StatusBadge } from "./ui";
 import { FeeBadge } from "./views";
 
@@ -13,7 +15,8 @@ function displayLeadSource(source?: string, other?: string) {
 }
 
 export function StudentProfile({ studentId }: { studentId: Id<"students"> }) {
-  const { data, navigate, openDialog } = useCrm();
+  const { data, navigate, openDialog, notify } = useCrm();
+  const deleteStudent = useMutation(api.crm.deleteStudent);
   const stats = data.statsById.get(studentId);
 
   if (!stats) {
@@ -66,6 +69,23 @@ export function StudentProfile({ studentId }: { studentId: Id<"students"> }) {
             Log past session
           </Button>
           <Button onClick={() => openDialog({ kind: "schedule", studentId })}>Schedule session</Button>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              const ok = window.confirm(
+                `Delete ${student.name}? This removes their profile, sessions, notes and fees for good. It can't be undone.`,
+              );
+              if (!ok) return;
+              deleteStudent({ studentId })
+                .then(() => {
+                  notify(`${student.name} deleted.`);
+                  navigate({ view: "students" });
+                })
+                .catch((error: unknown) => notify(errorText(error), "error"));
+            }}
+          >
+            Delete student
+          </Button>
         </div>
       </div>
 
@@ -229,6 +249,7 @@ export function StudentProfile({ studentId }: { studentId: Id<"students"> }) {
               <div className="grid gap-2 text-sm">
                 <Row label="Course fee" value={formatCurrency(fee.totalFee)} />
                 <Row label="Paid" value={formatCurrency(fee.amountPaid)} />
+                {!!fee.amountRefunded && <Row label="Refunded" value={formatCurrency(fee.amountRefunded)} />}
                 <Row label="Outstanding" value={<FeeBadge stats={stats} />} />
                 {fee.lastPaymentOn && <Row label="Last payment" value={formatDateOnly(fee.lastPaymentOn)} />}
                 {fee.amountDue > 0 && fee.nextDueOn && (

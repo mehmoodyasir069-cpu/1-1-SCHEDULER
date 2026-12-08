@@ -579,7 +579,12 @@ export function FeesView() {
               {stats.student.name}
             </button>
             <span className="text-slate-300">{stats.fee ? formatCurrency(stats.fee.totalFee) : "—"}</span>
-            <span className="text-slate-300">{stats.fee ? formatCurrency(stats.fee.amountPaid) : "—"}</span>
+            <span className="text-slate-300">
+              {stats.fee ? formatCurrency(stats.fee.amountPaid) : "—"}
+              {!!stats.fee?.amountRefunded && (
+                <span className="ml-1 text-xs text-rose-300">({formatCurrency(stats.fee.amountRefunded)} refunded)</span>
+              )}
+            </span>
             <span><FeeBadge stats={stats} /></span>
             <span className="text-slate-300">
               {stats.fee?.amountDue && stats.fee.nextDueOn ? formatDateOnly(stats.fee.nextDueOn) : "—"}

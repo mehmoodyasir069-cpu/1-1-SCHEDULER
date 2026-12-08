@@ -839,6 +839,7 @@ function FeeDialog({ studentId, onClose }: { studentId: Id<"students">; onClose:
   const [form, setForm] = useState(() => ({
     totalFee: String(fee?.totalFee ?? totalCourseFee),
     amountPaid: String(fee?.amountPaid ?? 0),
+    amountRefunded: String(fee?.amountRefunded ?? 0),
     lastPaymentOn: fee?.lastPaymentOn ?? "",
     nextDueOn: fee?.nextDueOn ?? "",
     note: fee?.note ?? "",
@@ -847,6 +848,7 @@ function FeeDialog({ studentId, onClose }: { studentId: Id<"students">; onClose:
   const total = Number(form.totalFee) || 0;
   const paid = Number(form.amountPaid) || 0;
   const due = Math.max(total - paid, 0);
+  const refunded = Number(form.amountRefunded) || 0;
 
   return (
     <Modal open onClose={onClose} title={`Fees · ${stats?.student.name ?? ""}`}>
@@ -860,6 +862,7 @@ function FeeDialog({ studentId, onClose }: { studentId: Id<"students">; onClose:
                 totalFee: total,
                 amountPaid: paid,
                 amountDue: due,
+                amountRefunded: refunded > 0 ? refunded : undefined,
                 lastPaymentOn: form.lastPaymentOn || null,
                 nextDueOn: due > 0 ? form.nextDueOn || null : null,
                 note: form.note.trim() || null,
@@ -876,6 +879,16 @@ function FeeDialog({ studentId, onClose }: { studentId: Id<"students">; onClose:
           <Field label="Paid so far (£)">
             <TextInput type="number" min={0} value={form.amountPaid} onChange={(e) => set("amountPaid")(e.target.value)} />
           </Field>
+          <Field label="Refunded (£)">
+            <TextInput
+              type="number"
+              min={0}
+              max={paid}
+              value={form.amountRefunded}
+              onChange={(e) => set("amountRefunded")(e.target.value)}
+            />
+          </Field>
+          <div />
           <Field label="Last payment">
             <TextInput type="date" value={form.lastPaymentOn} onChange={(e) => set("lastPaymentOn")(e.target.value)} />
           </Field>
@@ -891,6 +904,7 @@ function FeeDialog({ studentId, onClose }: { studentId: Id<"students">; onClose:
         <div className="text-sm">
           Outstanding:{" "}
           {due > 0 ? <Badge tone="amber">{formatCurrency(due)}</Badge> : <Badge tone="green">Fully paid</Badge>}
+          {refunded > 0 && <Badge tone="red">{formatCurrency(refunded)} refunded</Badge>}
         </div>
         <Field label="Note (optional)">
           <TextArea rows={2} value={form.note} onChange={(e) => set("note")(e.target.value)} />

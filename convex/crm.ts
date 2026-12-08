@@ -1,10 +1,41 @@
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { components } from "./_generated/api";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import {
   feeSeedData,
   sessionSeedData,
   studentSeedData,
 } from "../src/lib/crm-data";
+
+/** Usernames allowed to use the CRM, from the ALLOWED_USERNAMES env var (comma-separated). */
+export function isApprovedUsername(username: string) {
+  const allowed = (process.env.ALLOWED_USERNAMES ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(username.trim().toLowerCase());
+}
+
+export async function currentUsername(ctx: QueryCtx | MutationCtx) {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) return null;
+  return await ctx.runQuery(components.authUsername.public.getUsername, { userId });
+}
+
+/**
+ * Anyone can create an account, but only approved usernames can read or change data.
+ * Every CRM function calls this first; fails closed when ALLOWED_USERNAMES is unset.
+ */
+export async function requireApprovedUser(ctx: QueryCtx | MutationCtx) {
+  const username = await currentUsername(ctx);
+  if (!username) throw new Error("Please sign in.");
+  if (!isApprovedUsername(username)) {
+    throw new Error("This account hasn't been given access yet.");
+  }
+  return username;
+}
 
 function computeInitials(name: string) {
   const parts = name.trim().split(/\s+/);
@@ -135,7 +166,7 @@ async function ensureSessionSlotIsAvailable(
   }
 }
 
-export const ensureSeedData = mutation({
+export const ensureSeedData = internalMutation({
   args: {},
   handler: async (ctx) => {
     const studentMap = await getStudentMap(ctx);
@@ -245,6 +276,7 @@ export const ensureSeedData = mutation({
 export const listStudents = query({
   args: {},
   handler: async (ctx) => {
+    await requireApprovedUser(ctx);
     return await ctx.db.query("students").withIndex("by_order").collect();
   },
 });
@@ -252,6 +284,7 @@ export const listStudents = query({
 export const listSessions = query({
   args: {},
   handler: async (ctx) => {
+    await requireApprovedUser(ctx);
     return await ctx.db.query("sessions").withIndex("by_startAt").collect();
   },
 });
@@ -259,6 +292,7 @@ export const listSessions = query({
 export const listStudentNotes = query({
   args: {},
   handler: async (ctx) => {
+    await requireApprovedUser(ctx);
     const notes = await ctx.db
       .query("studentNotes")
       .withIndex("by_createdAt")
@@ -276,6 +310,7 @@ export const listStudentNotes = query({
 export const listFees = query({
   args: {},
   handler: async (ctx) => {
+    await requireApprovedUser(ctx);
     return await ctx.db.query("fees").withIndex("by_order").collect();
   },
 });
@@ -303,6 +338,7 @@ export const addStudent = mutation({
     promisedResult: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     if (!args.name.trim()) {
       throw new Error("Student name is required.");
     }
@@ -376,6 +412,7 @@ export const saveStudentProfile = mutation({
     active: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const student = await ctx.db.get(args.studentId);
     if (!student) {
       throw new Error("Student not found.");
@@ -442,11 +479,13 @@ export const saveFeeAccount = mutation({
     totalFee: v.number(),
     amountPaid: v.number(),
     amountDue: v.number(),
+    amountRefunded: v.optional(v.number()),
     lastPaymentOn: v.union(v.string(), v.null()),
     nextDueOn: v.union(v.string(), v.null()),
     note: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const student = await ctx.db.get(args.studentId);
     if (!student) {
       throw new Error("Student not found.");
@@ -464,6 +503,7 @@ export const saveFeeAccount = mutation({
       totalFee: args.totalFee,
       amountPaid: args.amountPaid,
       amountDue: args.amountDue,
+      amountRefunded: args.amountRefunded,
       lastPaymentOn: args.lastPaymentOn,
       nextDueOn: args.nextDueOn,
       note: args.note,
@@ -490,6 +530,7 @@ export const scheduleSession = mutation({
     note: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const student = await ctx.db.get(args.studentId);
     if (!student) {
       throw new Error("Student not found.");
@@ -522,6 +563,7 @@ export const addStudentNote = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const student = await ctx.db.get(args.studentId);
     if (!student) {
       throw new Error("Student not found.");
@@ -568,6 +610,7 @@ export const updateStudentNote = mutation({
     content: v.string(),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const note = await ctx.db.get(args.noteId);
     if (!note) {
       throw new Error("Note not found.");
@@ -614,6 +657,7 @@ export const deleteStudentNote = mutation({
     noteId: v.id("studentNotes"),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const note = await ctx.db.get(args.noteId);
     if (!note) {
       throw new Error("Note not found.");
@@ -637,6 +681,7 @@ export const setSessionStatus = mutation({
     note: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error("Session not found.");
@@ -665,6 +710,7 @@ export const completeSession = mutation({
     noteContent: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error("Session not found.");
@@ -711,6 +757,7 @@ export const logCompletedSession = mutation({
     noteContent: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const student = await ctx.db.get(args.studentId);
     if (!student) {
       throw new Error("Student not found.");
@@ -752,6 +799,7 @@ export const cancelSession = mutation({
     reason: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error("Session not found.");
@@ -783,6 +831,7 @@ export const postponeSession = mutation({
     note: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error("Session not found.");
@@ -835,6 +884,7 @@ export const updateSession = mutation({
     note: v.union(v.string(), v.null()),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error("Session not found.");
@@ -884,6 +934,7 @@ export const deleteSession = mutation({
     sessionId: v.id("sessions"),
   },
   handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
     const session = await ctx.db.get(args.sessionId);
     if (!session) {
       throw new Error("Session not found.");
@@ -906,5 +957,34 @@ export const deleteSession = mutation({
 
     await ctx.db.delete(args.sessionId);
     return args.sessionId;
+  },
+});
+
+export const deleteStudent = mutation({
+  args: { studentId: v.id("students") },
+  handler: async (ctx, args) => {
+    await requireApprovedUser(ctx);
+    const student = await ctx.db.get(args.studentId);
+    if (!student) {
+      throw new Error("Student not found.");
+    }
+    // Remove everything tied to the student so nothing is left orphaned.
+    const sessions = await ctx.db
+      .query("sessions")
+      .withIndex("by_studentId", (q) => q.eq("studentId", args.studentId))
+      .collect();
+    const notes = await ctx.db
+      .query("studentNotes")
+      .withIndex("by_studentId", (q) => q.eq("studentId", args.studentId))
+      .collect();
+    const fees = await ctx.db
+      .query("fees")
+      .withIndex("by_studentId", (q) => q.eq("studentId", args.studentId))
+      .collect();
+    for (const doc of [...sessions, ...notes, ...fees]) {
+      await ctx.db.delete(doc._id);
+    }
+    await ctx.db.delete(args.studentId);
+    return args.studentId;
   },
 });

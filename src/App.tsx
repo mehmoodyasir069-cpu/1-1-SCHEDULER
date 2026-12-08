@@ -1,6 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation } from "convex/react";
-import { api } from "../convex/_generated/api";
+import { useCallback, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
   CrmContext,
@@ -10,6 +8,7 @@ import {
   type DialogState,
   type Route,
 } from "@/crm/data";
+import { AuthGate, SignOutButton } from "@/crm/auth";
 import { Dialogs } from "@/crm/dialogs";
 import { StudentProfile } from "@/crm/profile";
 import {
@@ -33,26 +32,19 @@ const navItems: Array<{ view: Exclude<Route["view"], "student">; label: string }
 type Toast = { id: number; message: string; tone: "success" | "error" };
 
 export default function App() {
+  return <AuthGate>{(username) => <Crm username={username} />}</AuthGate>;
+}
+
+function Crm({ username }: { username: string }) {
   const data = useCrmData();
   const [route, setRoute] = useState<Route>(() => hashToRoute(window.location.hash));
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const ensureSeedData = useMutation(api.crm.ensureSeedData);
-  const seeded = useRef(false);
-
   useEffect(() => {
     const onHash = () => setRoute(hashToRoute(window.location.hash));
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-
-  // Dev-only convenience: fill an empty development database with sample students.
-  useEffect(() => {
-    if (import.meta.env.DEV && data && data.students.length === 0 && !seeded.current) {
-      seeded.current = true;
-      void ensureSeedData();
-    }
-  }, [data, ensureSeedData]);
 
   const navigate = useCallback((next: Route) => {
     window.location.hash = routeToHash(next);
@@ -98,6 +90,9 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <div className="mt-auto border-t border-white/10 pt-3">
+          <SignOutButton username={username} />
+        </div>
       </aside>
 
       <div className="min-w-0 flex-1">
@@ -115,6 +110,9 @@ export default function App() {
               {item.label}
             </button>
           ))}
+          <div className="ml-auto shrink-0">
+            <SignOutButton username={username} />
+          </div>
         </nav>
 
         <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8">

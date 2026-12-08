@@ -2,6 +2,10 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
 export default defineSchema({
+  users: defineTable({
+    createdAt: v.number(),
+  }),
+
   students: defineTable({
     order: v.number(),
     name: v.string(),
@@ -64,6 +68,7 @@ export default defineSchema({
     totalFee: v.number(),
     amountPaid: v.number(),
     amountDue: v.number(),
+    amountRefunded: v.optional(v.number()),
     lastPaymentOn: v.union(v.string(), v.null()),
     nextDueOn: v.union(v.string(), v.null()),
     note: v.union(v.string(), v.null()),
