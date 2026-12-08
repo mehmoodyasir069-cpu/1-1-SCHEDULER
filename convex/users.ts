@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { components } from "./_generated/api";
 import { internalMutation, query } from "./_generated/server";
 import { currentUsername, isApprovedUsername } from "./crm";
 
@@ -22,5 +23,20 @@ export const me = query({
     const username = await currentUsername(ctx);
     if (!username) return null;
     return { username, approved: isApprovedUsername(username) };
+  },
+});
+
+/**
+ * Tells the sign-in page what to ask for next. Only approved emails get a
+ * real answer, so this reveals nothing about anyone else.
+ */
+export const emailStatus = query({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    if (!isApprovedUsername(email)) return "noAccess" as const;
+    const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
+      username: email.trim(),
+    });
+    return userId ? ("hasPassword" as const) : ("needsPassword" as const);
   },
 });
